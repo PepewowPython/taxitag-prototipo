@@ -1,0 +1,120 @@
+name: Demostración
+
+# Arma la versión de demostración (sin servidor, con datos ficticios), la prueba en emulador y la publica en Releases.
+# Se lanza a mano. La descarga queda siempre en la misma dirección: .../releases/download/demo/taxitag-demo.apk
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demo
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: 3.50.3
+
+jobs:
+  apk:
+    name: APK de demostración
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Hacer espacio
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21 # con 17 falla lintVitalAnalyzeRelease: usa List.removeLast()
+      - name: Instalar Flutter
+        run: |
+          git clone -q --depth 1 -b "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$HOME/flutter"
+          echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+      - name: Pruebas de la demostración
+        working-directory: apps/movil
+        run: flutter pub get --enforce-lockfile && flutter test test/demo_test.dart
+      - name: Armar el APK
+        working-directory: apps/movil
+        env:
+          TAXITAG_DEMO: "1"
+          LLAVE_B64: ${{ secrets.DEMO_LLAVE_B64 }}
+          TAXITAG_LLAVE_CLAVE: ${{ secrets.DEMO_LLAVE_CLAVE }}
+          N: ${{ github.run_number }}
+        run: |
+          if [ -n "$LLAVE_B64" ]; then
+            export TAXITAG_LLAVE="$RUNNER_TEMP/llave.jks"
+            echo "$LLAVE_B64" | base64 -d > "$TAXITAG_LLAVE"
+          fi
+          flutter build apk --release --build-number "$N" --dart-define=DEMO=true
+          rm -f "${TAXITAG_LLAVE:-}"
+          cp build/app/outputs/flutter-apk/app-release.apk taxitag-demo.apk
+          ls -la taxitag-demo.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: taxitag-demo-apk
+          path: apps/movil/taxitag-demo.apk
+          retention-days: 7
+
+  probar:
+    name: Probar el APK (Android API ${{ matrix.api }})
+    needs: apk
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [28, 35]
+    steps:
+      - name: Hacer espacio
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/share/swift
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: taxitag-demo-apk
+      - name: Permitir KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: ${{ matrix.api }}
+          target: default
+          arch: x86_64
+          disable-animations: true
+          script: ./scripts/probar-demo.sh taxitag-demo.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: demo-api-${{ matrix.api }}
+          path: emulador/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publicar:
+    name: Publicar la descarga
+    needs: probar
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: taxitag-demo-apk
+      - name: Subir a Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cat > notas.md <<'N'
+          App de Android para ver Taxitag sin servidor ni cuenta. Trae una empresa de taxis inventada y guarda todo solo en el celular.
+
+          - Android 9 o superior.
+          - Al abrirla se elige con quién entrar: dueña, administrador o conductora.
+          - No la use con datos reales.
+          N
+          gh release view demo >/dev/null 2>&1 || gh release create demo --target "$GITHUB_SHA" --title "Taxitag, demostración" --notes-file notas.md
+          gh release edit demo --title "Taxitag, demostración" --notes-file notas.md
+          gh release upload demo taxitag-demo.apk --clobber
