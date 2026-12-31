@@ -3,7 +3,9 @@ import 'package:material_ui/material_ui.dart';
 import '../datos/nucleo.dart';
 import '../dominio/estado.dart';
 import '../dominio/formato.dart';
+import '../dominio/partes.dart';
 import 'ajustes.dart';
+import 'diagrama.dart';
 import 'gastos.dart';
 import 'inicio.dart';
 import 'turnos.dart';
@@ -56,10 +58,20 @@ class _MisTaxisState extends State<MisTaxis> {
   }
 }
 
-class FichaTaxi extends StatelessWidget {
+class FichaTaxi extends StatefulWidget {
   const FichaTaxi(this.n, this.id, {super.key});
   final Nucleo n;
   final String id;
+  @override
+  State<FichaTaxi> createState() => _FichaTaxiState();
+}
+
+class _FichaTaxiState extends State<FichaTaxi> {
+  Nucleo get n => widget.n;
+  String get id => widget.id;
+
+  /// La franja del dibujo que se tocó. Sin ninguna, se ve la leyenda.
+  Zona? _zona;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -67,7 +79,7 @@ class FichaTaxi extends StatelessWidget {
         builder: (_, _) {
           if (!n.dentro) return const Scaffold();
           final e = n.estado, c = Theme.of(context).colorScheme, tt = Theme.of(context).textTheme, r = e.resumen(id, fechaBogota(DateTime.now()).substring(0, 7));
-          final fallas = e.fallas(id), planes = e.mantenimientos(id), gastos = e.gastosDe(id);
+          final fallas = e.fallas(id), planes = e.mantenimientos(id), gastos = e.gastosDe(id), partes = revisados(e, id);
           Color? color(int nivel) => nivel >= 2 ? c.error : null;
           Widget titulo(String t, {VoidCallback? agregar, String que = ''}) => Padding(
                 padding: const EdgeInsets.fromLTRB(16, 20, 8, 0),
@@ -88,6 +100,12 @@ class FichaTaxi extends StatelessWidget {
                 ]),
               ),
               Padding(padding: const EdgeInsets.symmetric(horizontal: 16), child: FilledButton(onPressed: () => ir(context, AnotarGasto(n, taxi: id)), child: const Text('Anotar gasto'))),
+              titulo('Repuestos'),
+              SizedBox(
+                height: 300,
+                child: DiagramaTaxi(revisados: partes, zona: _zona, alTocar: (z) => setState(() => _zona = _zona == z ? null : z)),
+              ),
+              ..._panel(context, partes),
               titulo('Fallas', agregar: () => ir(context, ReportarFalla(n, taxi: id)), que: 'Reportar una falla'),
               if (fallas.isEmpty) const _Vacio('Ninguna abierta.'),
               for (final f in fallas)
@@ -140,7 +158,77 @@ class FichaTaxi extends StatelessWidget {
           );
         },
       );
+
+  /// Debajo del dibujo: la leyenda, o lo que hay en la franja tocada, parte por parte.
+  List<Widget> _panel(BuildContext context, List<Revisado> partes) {
+    final c = Theme.of(context).colorScheme, tt = Theme.of(context).textTheme, e = n.estado;
+    final z = _zona;
+    if (z == null) {
+      return [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+            const Text('Toque adelante, la cabina o atrás para ver qué toca en cada parte.'),
+            Wrap(spacing: 16, runSpacing: 4, children: [
+              for (final r in Revision.values.reversed)
+                if (aspecto(r, c) case final a)
+                  Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [Icon(a.icono, size: 18, color: a.color), Text(a.texto)]),
+            ]),
+          ]),
+        ),
+      ];
+    }
+    return [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 8, 0),
+        child: Row(children: [
+          Expanded(child: Text(z.nombre, style: tt.titleSmall)),
+          TextButton(onPressed: () => setState(() => _zona = null), child: const Text('Cerrar')),
+        ]),
+      ),
+      for (final p in z.partes)
+        ...switch ([for (final x in partes) if (x.parte == p && x.zonas.contains(z)) x]) {
+          final lista when lista.isEmpty => [
+              ListTile(
+                leading: Icon(aspecto(Revision.sinAnotar, c).icono, color: aspecto(Revision.sinAnotar, c).color),
+                title: Text(p.nombre),
+                subtitle: const Text('Sin anotar'),
+                trailing: e.esConductor ? null : TextButton(onPressed: () => ir(context, EditarMantenimiento(n, id, sugerido: sugerencia(p))), child: const Text('Anotar')),
+              ),
+            ],
+          final lista => [
+              for (final x in lista)
+                if (aspecto(x.revision, c) case final a)
+                  ListTile(
+                    leading: Icon(a.icono, color: a.color),
+                    title: Text((x.falla ? x.fila['descripcion'] : x.fila['nombre']) as String),
+                    subtitle: Text([
+                      p.nombre,
+                      if (x.falla) _si(x.fila['parado']) ? 'Falla, no puede trabajar así' : 'Falla reportada' else e.cuandoToca(x.fila).texto,
+                    ].join(' · ')),
+                    trailing: TextButton(
+                      onPressed: () => ir(context, x.falla ? AnotarGasto(n, taxi: id, falla: x.fila) : AnotarGasto(n, taxi: id, mantenimiento: x.fila)),
+                      child: Text(x.falla ? 'Arreglada' : 'Se hizo'),
+                    ),
+                    onTap: x.falla ? null : () => ir(context, EditarMantenimiento(n, id, m: x.fila)),
+                  ),
+            ],
+        },
+    ];
+  }
+
+  static bool _si(Object? v) => v == true;
 }
+
+/// Lo que se propone anotar en una parte que no tiene nada: lo de la lista usual, si hay.
+({String nombre, int? km, int? meses})? sugerencia(Parte p) => switch (p) {
+      Parte.motor => listaUsual[0],
+      Parte.frenos => listaUsual[1],
+      Parte.llantas => listaUsual[2],
+      Parte.electrico => listaUsual[6],
+      Parte.suspension => (nombre: 'Revisión de suspensión', km: 20000, meses: null),
+      Parte.cabina => null,
+    };
 
 class _Vacio extends StatelessWidget {
   const _Vacio(this.t);
@@ -151,18 +239,21 @@ class _Vacio extends StatelessWidget {
 
 /// Crea o corrige un mantenimiento. Lo que ya se hizo se cuenta desde el kilometraje y la fecha que se escriban.
 class EditarMantenimiento extends StatefulWidget {
-  const EditarMantenimiento(this.n, this.taxi, {super.key, this.m});
+  const EditarMantenimiento(this.n, this.taxi, {super.key, this.m, this.sugerido});
   final Nucleo n;
   final String taxi;
   final Fila? m;
+
+  /// Para uno nuevo: con qué llenar el formulario, que se puede cambiar.
+  final ({String nombre, int? km, int? meses})? sugerido;
   @override
   State<EditarMantenimiento> createState() => _EditarMantenimientoState();
 }
 
 class _EditarMantenimientoState extends State<EditarMantenimiento> {
-  late final _nombre = TextEditingController(text: widget.m?['nombre'] as String?);
-  late final _cada = TextEditingController(text: widget.m?['cada_km'] == null ? '' : miles(widget.m!['cada_km'] as int));
-  late final _meses = TextEditingController(text: '${widget.m?['cada_meses'] ?? ''}');
+  late final _nombre = TextEditingController(text: widget.m?['nombre'] as String? ?? widget.sugerido?.nombre);
+  late final _cada = TextEditingController(text: switch (widget.m?['cada_km'] ?? widget.sugerido?.km) { final int k => miles(k), _ => '' });
+  late final _meses = TextEditingController(text: '${widget.m?['cada_meses'] ?? widget.sugerido?.meses ?? ''}');
   late final _ultimo = TextEditingController(text: miles(widget.n.estado.fila('vehiculos', widget.taxi)?['km_actual'] as int? ?? 0));
   String _fecha = fechaBogota(DateTime.now());
   String? _error;

@@ -61,7 +61,7 @@ ThemeData temaTaxitag(Brightness b) {
   );
 }
 
-/// Símbolo y nombre. Las medidas son las de diseno/logo/simbolo.svg, sobre un cuadro de 96.
+/// Símbolo y nombre. El símbolo es una etiqueta con su ojal y un taxi de lado, sobre un cuadro de 96: el mismo del ícono de la app.
 class Logo extends StatelessWidget {
   const Logo({super.key});
 
@@ -73,7 +73,7 @@ class Logo extends StatelessWidget {
       excludeSemantics: true,
       child: FittedBox(
         child: Row(mainAxisSize: MainAxisSize.min, spacing: 12, children: [
-          CustomPaint(size: const Size.square(56), painter: Simbolo(cuerpo)),
+          CustomPaint(size: const Size.square(56), painter: const Simbolo()),
           Text('Taxitag', style: TextStyle(fontFamily: 'SpaceGrotesk', fontSize: 40, fontWeight: FontWeight.w700, color: cuerpo)),
         ]),
       ),
@@ -81,29 +81,73 @@ class Logo extends StatelessWidget {
   }
 }
 
+/// Las formas del símbolo. Las mismas están en android/app/src/main/res/drawable/ic_frente.xml.
+abstract final class FormasSimbolo {
+  static Path etiqueta() => Path()
+    ..fillType = PathFillType.evenOdd
+    ..moveTo(32, 14)
+    ..lineTo(84, 14)
+    ..quadraticBezierTo(90, 14, 90, 20)
+    ..lineTo(90, 76)
+    ..quadraticBezierTo(90, 82, 84, 82)
+    ..lineTo(32, 82)
+    ..quadraticBezierTo(29, 82, 27.2, 79.6)
+    ..lineTo(9.6, 51)
+    ..quadraticBezierTo(8, 48, 9.6, 45)
+    ..lineTo(27.2, 16.4)
+    ..quadraticBezierTo(29, 14, 32, 14)
+    ..close()
+    ..addOval(Rect.fromCircle(center: const Offset(22, 48), radius: 5));
+
+  /// El taxi entero, con el aviso del techo y los guardabarros. Se dibuja corrido para quedar centrado en la etiqueta.
+  static Path taxi() => Path()
+    ..moveTo(47, 37)
+    ..lineTo(73, 37)
+    ..lineTo(80, 48)
+    ..lineTo(83, 48)
+    ..quadraticBezierTo(87, 48, 87, 52)
+    ..lineTo(87, 60)
+    ..quadraticBezierTo(87, 63, 84, 63)
+    ..lineTo(82.5, 63)
+    ..arcToPoint(const Offset(65.5, 63), radius: const Radius.circular(8.5))
+    ..lineTo(55.5, 63)
+    ..arcToPoint(const Offset(38.5, 63), radius: const Radius.circular(8.5))
+    ..lineTo(38, 63)
+    ..quadraticBezierTo(35, 63, 35, 60)
+    ..lineTo(35, 52)
+    ..quadraticBezierTo(35, 48, 39, 48)
+    ..lineTo(41, 48)
+    ..close()
+    ..addRect(const Rect.fromLTWH(56, 31, 10, 5));
+
+  static Path ventanas() => Path()
+    ..addPolygon(const [Offset(48.6, 46), Offset(52, 40), Offset(58, 40), Offset(58, 46)], true)
+    ..addPolygon(const [Offset(62, 46), Offset(62, 40), Offset(69.6, 40), Offset(73.6, 46)], true);
+
+  static const ruedas = [Offset(47, 63), Offset(74, 63)];
+  static const corrido = Offset(-2.5, -3);
+}
+
 class Simbolo extends CustomPainter {
-  const Simbolo(this.cuerpo);
-  final Color cuerpo;
+  const Simbolo();
 
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 96);
-    const r = Radius.circular(5);
-    final p = Paint()..color = cuerpo;
-    canvas.drawRRect(RRect.fromLTRBR(32, 8, 92, 36, r), p);
-    for (final (x, y) in const [(30.0, 40.0), (54.0, 40.0), (42.0, 52.0)]) {
-      canvas.drawRect(Rect.fromLTWH(x, y, 12, 12), p);
+    final marca = Paint()..color = Colores.marca, noche = Paint()..color = Colores.noche;
+    canvas
+      ..drawPath(FormasSimbolo.etiqueta(), marca)
+      ..translate(FormasSimbolo.corrido.dx, FormasSimbolo.corrido.dy)
+      ..drawPath(FormasSimbolo.taxi(), noche)
+      ..drawPath(FormasSimbolo.ventanas(), marca);
+    for (final r in FormasSimbolo.ruedas) {
+      canvas
+        ..drawCircle(r, 8.5, marca)
+        ..drawCircle(r, 6.5, noche)
+        ..drawCircle(r, 2.5, marca);
     }
-    canvas.drawRRect(RRect.fromLTRBAndCorners(30, 64, 66, 88, bottomLeft: r, bottomRight: r), p);
-    canvas.drawPath(
-      Path()
-        ..fillType = PathFillType.evenOdd
-        ..addRRect(RRect.fromLTRBR(4, 8, 28, 36, r))
-        ..addOval(Rect.fromCircle(center: const Offset(16, 22), radius: 5)),
-      Paint()..color = Colores.marca,
-    );
   }
 
   @override
-  bool shouldRepaint(Simbolo old) => old.cuerpo != cuerpo;
+  bool shouldRepaint(Simbolo old) => false;
 }
