@@ -184,6 +184,17 @@ class Estado {
             (fecha: g['fecha'] as String, que: 'Gasto: ${queGasto(g)}', valor: -(g['valor_cop'] as int), estado: g['estado'] as String, id: g['id'] as String),
       ]..sort((a, b) => b.fecha.compareTo(a.fecha));
 
+  /// Si esta persona puede anular un dinero o un gasto (RN-13), como en tx.decidir.
+  bool puedeAnular(Fila f) {
+    if (!_vale(f)) return false;
+    final mio = f['creado_por'] == yo, pendiente = f['estado'] == 'pendiente';
+    if (rol == 'dueno') return true;
+    if (esConductor) return mio && pendiente && f['conductor_id'] == yo;
+    // Lo que falta por enviar no trae creado_en: se acaba de hacer.
+    final hecho = DateTime.tryParse(f['creado_en'] as String? ?? '');
+    return pendiente || mio && (hecho == null || DateTime.now().difference(hecho).inHours < 24);
+  }
+
   Saldo saldo(String conductor) {
     var confirmado = 0, pendiente = 0;
     for (final r in cuenta(conductor)) {

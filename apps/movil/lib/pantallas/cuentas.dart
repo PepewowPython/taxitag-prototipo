@@ -99,6 +99,13 @@ class Extracto extends StatelessWidget {
     if (context.mounted) avisar(context, 'Abono guardado');
   }
 
+  Future<void> _anular(BuildContext context, Renglon r) async {
+    final motivo = await pedirMotivo(context, '¿Anular ${pesos(r.valor.abs())}?', detalle: '${r.que}, ${diaCorto(r.fecha)}. Deja de contar en el saldo y queda el motivo.', boton: 'Anular');
+    if (motivo == null) return;
+    n.registrar([(tabla: n.estado.fila('gastos', r.id) == null ? 'movimientos' : 'gastos', operacion: 'anular', id: r.id, datos: {'motivo_anulacion': motivo})]);
+    if (context.mounted) avisar(context, 'Anulado');
+  }
+
   @override
   Widget build(BuildContext context) {
     final filas = n.estado.cuenta(conductor);
@@ -113,12 +120,17 @@ class Extracto extends StatelessWidget {
               if (conductor != n.yo)
                 if (n.estado.meta(conductor, n.estado.jornada(conductor)) case final m?) Text('Su meta: que le queden ${pesos(m['meta_cop'] as int)} libres al día. La comparte con usted.'),
               FilledButton.tonal(onPressed: () => _abonar(context), child: const Text('Registrar abono')),
+              if (n.estado.esConductor)
+                TextButton(onPressed: () => ir(context, CobrarORebajar(n, conductor)), child: const Text('Pedir una rebaja'))
+              else if (n.estado.rol == 'dueno' || conductor != n.yo)
+                TextButton(onPressed: () => ir(context, CobrarORebajar(n, conductor)), child: const Text('Cobrar o rebajar')),
               if (filas.isEmpty) const Text('Aquí aparecen las cuotas y las entregas.'),
             ]),
           );
         }
-        final r = filas[i - 1];
+        final r = filas[i - 1], dinero = n.estado.fila('movimientos', r.id) ?? n.estado.fila('gastos', r.id);
         return ListTile(
+          onTap: dinero != null && n.estado.puedeAnular(dinero) ? () => _anular(context, r) : null,
           title: Text(r.que),
           subtitle: Text('${diaCorto(r.fecha)}${r.estado == 'pendiente' ? ' · por confirmar' : ''}'),
           trailing: Text('${r.valor > 0 ? '+' : ''}${pesos(r.valor)}', style: Theme.of(context).textTheme.titleMedium),
@@ -128,23 +140,106 @@ class Extracto extends StatelessWidget {
   }
 }
 
+/// Pide por qué. Nulo si se arrepiente.
+Future<String?> pedirMotivo(BuildContext context, String titulo, {String? detalle, String boton = 'Guardar'}) {
+  final c = TextEditingController();
+  return showDialog<String>(
+    context: context,
+    builder: (d) => AlertDialog(
+      title: Text(titulo),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
+        if (detalle != null) Text(detalle),
+        TextField(controller: c, autofocus: true, maxLength: 200, decoration: const InputDecoration(labelText: 'Motivo')),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
+        TextButton(onPressed: () => c.text.trim().isEmpty ? null : Navigator.pop(d, c.text.trim()), child: Text(boton)),
+      ],
+    ),
+  );
+}
+
+/// Sube o baja lo que debe un conductor. Él mismo solo puede pedir una rebaja (RF-12).
+class CobrarORebajar extends StatefulWidget {
+  const CobrarORebajar(this.n, this.conductor, {super.key});
+  final Nucleo n;
+  final String conductor;
+  @override
+  State<CobrarORebajar> createState() => _CobrarORebajarState();
+}
+
+class _CobrarORebajarState extends State<CobrarORebajar> {
+  final _valor = TextEditingController(), _porque = TextEditingController();
+  Estado get e => widget.n.estado;
+  late bool _rebaja = e.esConductor;
+  late final _turnos = e.filas('turnos').where((t) => t['conductor_id'] == widget.conductor && {'abierto', 'cerrado'}.contains(t['estado']) && t['por_revisar'] != true).toList()
+    ..sort((a, b) => (b['abierto_en'] as String).compareTo(a['abierto_en'] as String));
+  late String? _turno = _turnos.firstOrNull?['id'] as String?;
+  String? _error;
+
+  @override
+  void dispose() {
+    _valor.dispose();
+    _porque.dispose();
+    super.dispose();
+  }
+
+  void _guardar() {
+    final v = numero(_valor.text) ?? 0, porque = _porque.text.trim();
+    if (v <= 0) return setState(() => _error = 'Escriba el valor.');
+    if (porque.isEmpty) return setState(() => _error = 'Escriba por qué. Queda en la cuenta del conductor.');
+    final id = nuevoId();
+    widget.n.registrar([
+      (tabla: 'movimientos', operacion: 'insert', id: id, datos: {
+        'conductor_id': widget.conductor, 'tipo': _rebaja ? 'rebaja' : 'cargo', 'concepto': porque, 'valor_cop': v, 'hecho_en': ahora(),
+        if (_rebaja) 'turno_id': ?_turno,
+      }),
+    ]);
+    avisar(context, e.fila('movimientos', id)?['estado'] == 'pendiente' ? 'Guardado. Falta que el dueño lo apruebe.' : 'Guardado');
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(title: Text(e.esConductor ? 'Pedir una rebaja' : e.nombre(widget.conductor))),
+        body: ListView(padding: const EdgeInsets.all(16), children: [
+          if (!e.esConductor) ...[
+            SegmentedButton<bool>(
+              segments: const [ButtonSegment(value: false, label: Text('Cobrar')), ButtonSegment(value: true, label: Text('Rebajar'))],
+              selected: {_rebaja},
+              onSelectionChanged: (s) => setState(() => _rebaja = s.first),
+            ),
+            Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Text(_rebaja ? 'Baja lo que debe.' : 'Sube lo que debe: un daño, una multa o lo que ya debía antes de usar la app.')),
+          ],
+          CampoNumero(_valor, 'Valor', dinero: true, foco: true),
+          const SizedBox(height: 16),
+          TextField(controller: _porque, maxLength: 100, textCapitalization: TextCapitalization.sentences, decoration: InputDecoration(labelText: 'Por qué', helperText: _rebaja ? 'Por ejemplo: se varó medio día' : 'Por ejemplo: rayón en la puerta')),
+          if (_rebaja && _turnos.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            DropdownButtonFormField<String?>(
+              initialValue: _turno,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'De qué turno'),
+              items: [
+                for (final t in _turnos.take(15)) DropdownMenuItem(value: t['id'] as String, child: Text('${e.placa(t['vehiculo_id'])}, ${diaCorto(t['fecha_jornada'] as String)}')),
+                const DropdownMenuItem(value: null, child: Text('Ninguno en particular')),
+              ],
+              onChanged: (v) => _turno = v,
+            ),
+          ],
+          if (_error != null) Padding(padding: const EdgeInsets.only(top: 12), child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
+          const SizedBox(height: 24),
+          FilledButton(onPressed: _guardar, child: Text(e.esConductor ? 'Pedir rebaja' : _rebaja ? 'Rebajar' : 'Cobrar')),
+        ]),
+      );
+}
+
 class PorConfirmar extends StatelessWidget {
   const PorConfirmar(this.n, {super.key});
   final Nucleo n;
 
   Future<void> _rechazar(BuildContext context, String id, {String titulo = '¿Por qué no lo recibió?'}) async {
-    final c = TextEditingController();
-    final motivo = await showDialog<String>(
-      context: context,
-      builder: (d) => AlertDialog(
-        title: Text(titulo),
-        content: TextField(controller: c, autofocus: true, maxLength: 200, decoration: const InputDecoration(labelText: 'Motivo')),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
-          TextButton(onPressed: () => c.text.trim().isEmpty ? null : Navigator.pop(d, c.text.trim()), child: const Text('Guardar')),
-        ],
-      ),
-    );
+    final motivo = await pedirMotivo(context, titulo);
     if (motivo != null) _decidir(id, {'estado': 'rechazado', 'motivo_rechazo': motivo});
   }
 
@@ -188,17 +283,17 @@ class PorConfirmar extends StatelessWidget {
                     padding: const EdgeInsets.all(12),
                     child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                       Text('${e.nombre(m['conductor_id'])} · ${pesos(m['valor_cop'] as int)}', style: Theme.of(context).textTheme.titleMedium),
-                      Text('${medios[m['medio']] ?? m['concepto']} · ${horaCorta(DateTime.parse(m['hecho_en'] as String))}'),
+                      Text('${m['tipo'] == 'rebaja' ? 'Rebaja: ${m['concepto']}' : medios[m['medio']] ?? m['concepto']} · ${horaCorta(DateTime.parse(m['hecho_en'] as String))}'),
                       if (e.parecida(m))
                         Text('Ya hay otra entrega igual ese día. Puede ser la misma.', style: TextStyle(color: Theme.of(context).colorScheme.error)),
                       const SizedBox(height: 12),
                       Row(spacing: 8, children: [
-                        Expanded(child: OutlinedButton(onPressed: () => _rechazar(context, m['id'] as String), child: const Text('No lo recibí', textAlign: TextAlign.center))),
+                        Expanded(child: OutlinedButton(onPressed: () => m['tipo'] == 'rebaja' ? _rechazar(context, m['id'] as String, titulo: '¿Por qué no la aprueba?') : _rechazar(context, m['id'] as String), child: Text(m['tipo'] == 'rebaja' ? 'No aprobar' : 'No lo recibí', textAlign: TextAlign.center))),
                         Expanded(
                           child: FilledButton(
                             style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
                             onPressed: () => _decidir(m['id'] as String, {'estado': 'confirmado'}),
-                            child: const Text('Recibí'),
+                            child: Text(m['tipo'] == 'rebaja' ? 'Aprobar' : 'Recibí'),
                           ),
                         ),
                       ]),

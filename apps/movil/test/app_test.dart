@@ -6,9 +6,11 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:taxitag/datos/api.dart';
+import 'package:taxitag/dominio/estado.dart';
 import 'package:taxitag/dominio/formato.dart';
 import 'package:taxitag/main.dart';
 import 'package:taxitag/pantallas/ajustes.dart';
+import 'package:taxitag/pantallas/cuentas.dart';
 
 import 'ayudas.dart';
 
@@ -549,5 +551,57 @@ void main() {
     expect(find.widgetWithText(TextField, 'Accent'), findsOneWidget);
     await t.pumpWidget(const SizedBox());
     await t.runAsync(n.salir);
+  });
+
+  testWidgets('cobra, rebaja y anula desde la cuenta del conductor (RF-12)', (t) async {
+    s.rol = 'dueno';
+    s.filas = {..._filas, 'turnos': [{'id': 'tu', 'vehiculo_id': 'v', 'conductor_id': 'con', 'franja': 'completo', 'cuota_cop': 90000, 'por_revisar': false,
+      'km_inicio': 1, 'fecha_jornada': '2026-12-01', 'abierto_en': '2026-12-01T12:00:00Z', 'cerrado_en': '2026-12-01T22:00:00Z', 'estado': 'cerrado'}]};
+    final n = celular.encender(s.api);
+    await t.runAsync(() => n.entrar('x', 'x'));
+    await t.runAsync(n.sincronizar);
+    s.senal = false;
+    await t.pumpWidget(MaterialApp(home: Cuenta(n, 'con')));
+    Future<void> mover(String tipo, String valor, String porque) async {
+      await t.pumpAndSettle();
+      await t.tap(find.text('Cobrar o rebajar'));
+      await t.pumpAndSettle();
+      if (tipo == 'Rebajar') await t.tap(find.text('Rebajar'));
+      await t.pumpAndSettle();
+      await t.tap(find.widgetWithText(FilledButton, tipo));
+      await t.pumpAndSettle();
+      expect(find.text('Escriba el valor.'), findsOneWidget);
+      await t.enterText(find.byType(TextField).at(0), valor);
+      await t.enterText(find.byType(TextField).at(1), porque);
+      await t.tap(find.widgetWithText(FilledButton, tipo));
+      await t.pumpAndSettle();
+    }
+    await mover('Cobrar', '20000', 'Rayón');
+    expect(find.text('Debe \$110.000'), findsOneWidget);
+    await mover('Rebajar', '30000', 'Se varó');
+    expect(find.text('Debe \$80.000'), findsOneWidget);
+    expect(n.estado.resumen('v', '2026-12').rebajas, 30000);
+    await t.tap(find.text('Cargo: Rayón'));
+    await t.pumpAndSettle();
+    await t.enterText(find.byType(TextField), 'No fue él');
+    await t.tap(find.text('Anular'));
+    await t.pumpAndSettle();
+    expect(find.text('Debe \$60.000'), findsOneWidget);
+    expect(n.cola.map((c) => c.operacion), ['insert', 'insert', 'anular']);
+    await t.pumpWidget(const SizedBox());
+    await t.runAsync(n.salir);
+  });
+
+  test('quién puede anular (RN-13)', () {
+    Estado como(String rol, String yo) => Estado({}, [], yo: yo, rol: rol);
+    final viejo = {'id': 'm', 'conductor_id': 'con', 'creado_por': 'adm', 'estado': 'confirmado', 'creado_en': '2020-01-01T00:00:00Z'};
+    final nuevo = {...viejo, 'creado_en': DateTime.now().toUtc().toIso8601String()};
+    expect(como('dueno', 'd').puedeAnular(viejo), isTrue);
+    expect(como('dueno', 'd').puedeAnular({...viejo, 'anulado_por': 'd'}), isFalse);
+    expect(como('administrador', 'adm').puedeAnular(viejo), isFalse);
+    expect(como('administrador', 'adm').puedeAnular(nuevo), isTrue);
+    expect(como('administrador', 'otro').puedeAnular(nuevo), isFalse);
+    expect(como('conductor', 'con').puedeAnular({...nuevo, 'estado': 'pendiente'}), isFalse);
+    expect(como('conductor', 'con').puedeAnular({...nuevo, 'estado': 'pendiente', 'creado_por': 'con'}), isTrue);
   });
 }
