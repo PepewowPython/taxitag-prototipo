@@ -46,7 +46,7 @@ abrir
 ver 'Con quién quiere entrar'; foto 1-elegir
 tocar 'Conductora'
 ver 'Demostración, datos inventados'; ver 'Recogido'; foto 2-mi-turno
-tocar 'Recogí'
+bajar_hasta 'Recogí'; tocar 'Recogí'
 ver 'Guardar'; sleep 2
 "${ADB[@]}" shell input text 33000; sleep 1
 cerrar_teclado
@@ -57,7 +57,7 @@ abrir
 ver '178.000'; foto 4-otra-vez
 tocar 'Opciones de la demostración'; tocar 'Simular que no hay señal'
 ver 'Sin señal'
-tocar 'Gasté'; ver 'Guardar'; sleep 2
+bajar_hasta 'Gasté'; tocar 'Gasté'; ver 'Guardar'; sleep 2
 "${ADB[@]}" shell input text 5000; sleep 1
 cerrar_teclado
 tocar 'content-desc="Guardar"'
@@ -67,7 +67,7 @@ for _ in $(seq 20); do pantalla && ! grep -q 'por enviar' "$SALIDA/pantalla.xml"
 ! grep -q 'por enviar' "$SALIDA/pantalla.xml" || fallar 'lo guardado sin señal no se envió al volver'
 tocar 'Opciones de la demostración'; tocar 'Cambiar de persona'
 tocar 'Dueña'
-ver 'ZZA 104'; foto 6-duena
-tocar 'Mis taxis'; ver 'Parado'; foto 7-mis-taxis
-tocar 'Quién debe'; ver 'Julián Ossa'; foto 8-quien-debe
+ver 'Mis taxis'; bajar_hasta 'ZZA 104'; foto 6-duena
+tocar 'Mis taxis'; ver 'ZZA'; bajar_hasta 'Parado'; foto 7-mis-taxis
+tocar 'Quién debe'; ver 'Le deben'; bajar_hasta 'Julián Ossa'; foto 8-quien-debe
 echo 'Todo pasó.'
