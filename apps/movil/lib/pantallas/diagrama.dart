@@ -53,7 +53,8 @@ class DiagramaTaxi extends StatelessWidget {
     final c = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, caja) {
-        final escala = min((caja.maxWidth - 200) / _ventana.width, caja.maxHeight / _ventana.height);
+        // A los lados quedan los nombres y los íconos. En una pantalla angosta el carro se encoge, pero nunca queda al revés.
+        final escala = min(max(caja.maxWidth - 200, caja.maxWidth * .4) / _ventana.width, caja.maxHeight / _ventana.height);
         final origen = Offset((caja.maxWidth - _ventana.width * escala) / 2, (caja.maxHeight - _ventana.height * escala) / 2);
         return Stack(
           children: [
@@ -84,7 +85,7 @@ class DiagramaTaxi extends StatelessWidget {
                       child: Row(
                         children: [
                           SizedBox(
-                            width: 96,
+                            width: min(96, max(0, caja.maxWidth - 46)),
                             child: Padding(
                               padding: const EdgeInsets.only(left: 16),
                               child: Text(

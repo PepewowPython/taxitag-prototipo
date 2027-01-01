@@ -33,7 +33,8 @@ Revision peorRevision(Iterable<Revision> r) => r.fold(Revision.sinAnotar, (a, b)
 
 // En orden: "líquido de frenos" es de frenos y no de motor, y "direccional" es una luz y no la dirección.
 const _pistas = <(Parte, List<String>)>[
-  (Parte.frenos, ['fren', 'pastilla']),
+  // "fren" sola atraparía "frente": se nombran las formas de frenar.
+  (Parte.frenos, ['freno', 'frena', 'frene', 'pastilla']),
   (Parte.llantas, ['llanta', 'rotacion', 'alineacion', 'balanceo', 'pinch', 'despinch', 'rin', 'rines']),
   (Parte.electrico, ['bateria', 'luz', 'luces', 'bombillo', 'farol', 'stop', 'direccional', 'electric', 'alternador', 'arranque', 'pito']),
   (Parte.suspension, ['suspension', 'amortigu', 'tijera', 'rotula', 'terminal', 'direccion', 'espiral']),
