@@ -13,17 +13,48 @@ import 'inicio.dart';
 import 'perfil.dart';
 import 'taxis.dart';
 
-/// Escribe los miles con punto mientras se teclea: 80000 → 80.000
+/// Escribe los miles con punto mientras se teclea: 80000 → 80.000. Sin centavos ni ceros a la izquierda, y hasta 999.999.999.
 class Miles extends TextInputFormatter {
+  static const _maximo = 9;
+
   @override
-  TextEditingValue formatEditUpdate(TextEditingValue _, TextEditingValue nuevo) {
-    final d = nuevo.text.replaceAll(RegExp(r'\D'), '');
+  TextEditingValue formatEditUpdate(TextEditingValue viejo, TextEditingValue nuevo) {
+    var texto = nuevo.text, cursor = nuevo.selection.isValid ? nuevo.selection.end.clamp(0, texto.length) : texto.length;
+    // Los puntos los pone la app. Una coma o un punto tecleados serían centavos, que en pesos no se usan: «20000,50» no puede volverse 2.000.050.
+    if (nuevo.selection.isCollapsed && cursor > 0 && texto.length == viejo.text.length + 1 && ',.'.contains(texto[cursor - 1])) return viejo;
+    // Borrar un punto borra el número de antes, como se espera.
+    if (nuevo.selection.isCollapsed && texto.length + 1 == viejo.text.length && cursor > 0 && cursor < viejo.text.length && viejo.text[cursor] == '.') {
+      texto = texto.substring(0, cursor - 1) + texto.substring(cursor);
+      cursor--;
+    }
+    final d = texto.replaceFirst(RegExp(r',\d{1,2}\s*$'), '').replaceAll(RegExp(r'\D'), '').replaceFirst(RegExp(r'^0+(?=\d)'), '');
+    if (d.length > _maximo) return viejo;
     final t = d.replaceAllMapped(RegExp(r'\B(?=(\d{3})+$)'), (_) => '.');
-    return TextEditingValue(text: t, selection: TextSelection.collapsed(offset: t.length));
+    // El cursor queda con los mismos números a su derecha, aunque se corrija en la mitad.
+    var derecha = texto.substring(cursor).replaceAll(RegExp(r'\D'), '').length, pos = t.length;
+    while (derecha > 0 && pos > 0) {
+      if (t[--pos] != '.') derecha--;
+    }
+    return TextEditingValue(text: t, selection: TextSelection.collapsed(offset: pos));
   }
 }
 
 String miles(int v) => pesos(v).substring(1);
+
+/// Un kilometraje raro casi siempre es un número de más o de menos. Se pregunta antes de guardarlo.
+Future<bool> kmRaro(BuildContext context, String texto) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (d) => AlertDialog(
+        title: const Text('¿El kilometraje está bien?'),
+        content: Text(texto),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Revisar')),
+          TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Sí, está bien')),
+        ],
+      ),
+    ) ??
+    false;
 
 class CampoNumero extends StatelessWidget {
   const CampoNumero(this.c, this.etiqueta, {super.key, this.dinero = false, this.ayuda, this.foco = false, this.alCambiar});
@@ -145,15 +176,18 @@ class MiTurno extends StatelessWidget {
         Text('¿Qué taxi recibe?', style: tt.titleLarge),
         const SizedBox(height: 8),
         for (final v in mios)
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.local_taxi),
-              title: Text(placaBonita(v['placa'] as String), style: Theme.of(context).textTheme.titleMedium),
-              subtitle: Text([v['marca'], v['linea']].nonNulls.join(' ')),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: () => ir(context, Entregar(n, v['id'] as String, conductor: n.yo)),
+          if (e.turnoAbierto(vehiculo: v['id']) case final otro)
+            Card(
+              child: ListTile(
+                leading: const Icon(Icons.local_taxi),
+                title: Text(placaBonita(v['placa'] as String), style: Theme.of(context).textTheme.titleMedium),
+                // El conductor no ve los turnos de otros: eso lo revisa el servidor.
+                subtitle: Text(otro == null ? [v['marca'], v['linea']].nonNulls.join(' ') : 'Lo tiene ${e.nombre(otro['conductor_id'])}'),
+                enabled: otro == null,
+                trailing: otro == null ? const Icon(Icons.chevron_right) : null,
+                onTap: () => ir(context, Entregar(n, v['id'] as String, conductor: n.yo)),
+              ),
             ),
-          ),
       ],
       if (mios.isNotEmpty || t != null) ...[
         const SizedBox(height: 24),
@@ -201,17 +235,26 @@ class _EntregarState extends State<Entregar> {
     super.dispose();
   }
 
-  void _guardar() {
-    final km = numero(_km.text), cuota = e.esConductor ? _propuesta : numero(_cuota.text);
-    final otro = e.turnoDe(_conductor);
+  Future<void> _guardar() async {
+    final km = numero(_km.text), cuota = e.esConductor ? _propuesta : numero(_cuota.text), ultimo = _ultimo;
+    final otro = e.turnoDe(_conductor), enLaCalle = e.turnoAbierto(vehiculo: widget.vehiculo);
     final problema = switch (null) {
       _ when _conductor == null => 'Elija quién recibe el taxi.',
+      // Otro celular pudo entregarlo mientras esta pantalla estaba abierta.
+      _ when enLaCalle != null => 'El ${e.placa(widget.vehiculo)} ya lo tiene ${e.nombre(enLaCalle['conductor_id'])}. Liquide ese turno primero.',
       _ when km == null => 'Escriba el kilometraje del tablero.',
       _ when cuota == null => e.esConductor ? 'Este taxi no tiene cuota. Pida al dueño que la ponga.' : 'Escriba la cuota.',
       _ when otro != null => '${e.nombre(_conductor)} todavía tiene el ${e.placa(otro['vehiculo_id'])}. Liquide ese turno primero.',
       _ => null,
     };
     if (problema != null) return setState(() => _error = problema);
+    final raro = ultimo == 0
+        ? null
+        : km! < ultimo
+            ? 'Es menor que el último que se anotó (${miles(ultimo)}). Si el tablero marca eso, guárdelo así.'
+            : km - ultimo > 5000 ? 'Son ${miles(km - ultimo)} km más que el último que se anotó (${miles(ultimo)}).' : null;
+    if (raro != null && !await kmRaro(context, raro)) return;
+    if (!mounted) return;
     widget.n.registrar([
       (tabla: 'turnos', operacion: 'insert', id: null, datos: {
         'vehiculo_id': widget.vehiculo, 'conductor_id': _conductor, 'abierto_en': ahora(), 'km_inicio': km,
@@ -223,9 +266,12 @@ class _EntregarState extends State<Entregar> {
     Navigator.of(context).pop();
   }
 
+  int get _ultimo => e.fila('vehiculos', widget.vehiculo)?['km_actual'] as int? ?? 0;
+
   @override
   Widget build(BuildContext context) {
-    final propio = widget.conductor != null, ultimo = e.fila('vehiculos', widget.vehiculo)?['km_actual'] as int? ?? 0;
+    final propio = widget.conductor != null, ultimo = _ultimo, parado = e.fallas(widget.vehiculo).where((f) => f['parado'] == true).firstOrNull;
+    final enLaCalle = e.turnoAbierto(vehiculo: widget.vehiculo);
     return Scaffold(
       appBar: AppBar(title: Text('${propio ? 'Recibir' : 'Entregar'} ${e.placa(widget.vehiculo)}')),
       body: ListView(padding: const EdgeInsets.all(16), children: [
@@ -246,12 +292,24 @@ class _EntregarState extends State<Entregar> {
           ),
           const SizedBox(height: 16),
         ],
+        // Se dice antes de llenar nada, no solo al tocar el botón.
+        if (enLaCalle != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Text('Lo tiene ${e.nombre(enLaCalle['conductor_id'])} (desde ${horaCorta(DateTime.parse(enLaCalle['abierto_en'] as String))}). Liquide ese turno antes de entregarlo otra vez.',
+                style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ),
+        if (parado != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: Text('Está reportado como parado: ${parado['descripcion']}. Si ya se arregló, márquelo en la ficha del taxi.', style: TextStyle(color: Theme.of(context).colorScheme.error)),
+          ),
         CampoNumero(_km, 'Kilometraje', foco: true, ayuda: ultimo > 0 ? 'El último fue ${miles(ultimo)}' : null),
         const SizedBox(height: 16),
         if (e.esConductor) Text('Cuota: ${_propuesta == null ? 'sin definir' : pesos(_propuesta!)}') else CampoNumero(_cuota, 'Cuota', dinero: true),
         if (_error != null) Padding(padding: const EdgeInsets.only(top: 16), child: Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error))),
         const SizedBox(height: 24),
-        FilledButton(onPressed: _guardar, child: Text(propio ? 'Recibí el taxi' : 'Entregar')),
+        FilledButton(onPressed: enLaCalle == null ? _guardar : null, child: Text(propio ? 'Recibí el taxi' : 'Entregar')),
       ]),
     );
   }
@@ -288,12 +346,14 @@ class _LiquidarState extends State<Liquidar> {
     super.dispose();
   }
 
-  void _guardar() {
-    final km = numero(_km.text), valor = numero(_valor.text);
+  Future<void> _guardar() async {
+    final km = numero(_km.text), valor = numero(_valor.text), inicio = _turno['km_inicio'] as int;
     if (km == null) return setState(() => _error = 'Escriba el kilometraje del tablero.');
     if (valor == null) return setState(() => _error = 'Escriba cuánto entregó. Si no entregó nada, ponga 0.');
     // El otro celular pudo cerrarlo mientras esta pantalla estaba abierta.
     if (e.fila('turnos', widget.turno)?['estado'] != 'abierto') return setState(() => _error = 'Este turno ya no está abierto.');
+    if (km - inicio > 1000 && !await kmRaro(context, 'Serían ${miles(km - inicio)} km en un solo turno. Salió con ${miles(inicio)}.')) return;
+    if (!mounted || e.fila('turnos', widget.turno)?['estado'] != 'abierto') return;
     final hora = ahora();
     widget.n.registrar([
       (tabla: 'cierres', operacion: 'insert', id: null, datos: {'turno_id': widget.turno, 'cerrado_en': hora, 'km_fin': km}),
@@ -327,6 +387,7 @@ class _LiquidarState extends State<Liquidar> {
         const SizedBox(height: 16),
         DropdownButtonFormField<String>(
           initialValue: _medio,
+          isExpanded: true,
           decoration: const InputDecoration(labelText: 'Cómo pagó'),
           items: [for (final m in medios.entries) DropdownMenuItem(value: m.key, child: Text(m.value))],
           onChanged: (v) => _medio = v!,

@@ -520,6 +520,8 @@ class _NuevaPersonaState extends State<NuevaPersona> {
     final nombre = _nombre.text.trim();
     if (nombre.isEmpty) return setState(() => _error = 'Escriba el nombre.');
     if (_usuario.text.trim().isEmpty) return setState(() => _error = 'Escriba el celular o el correo.');
+    // Con esto entra la persona: si está mal escrito, el código no le sirve.
+    if (!usuarioValido(_usuario.text)) return setState(() => _error = 'Revise el celular (10 números, empieza por 3) o el correo.');
     setState(() { _ocupado = true; _error = null; });
     try {
       final r = await widget.n.invitar(_id, nombre, _usuario.text.trim(), _rol);
@@ -587,7 +589,10 @@ class _PersonaState extends State<Persona> {
         content: TextField(controller: c, autofocus: true, maxLength: 80, textCapitalization: TextCapitalization.words),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
-          TextButton(onPressed: () => c.text.trim().isEmpty ? null : Navigator.pop(d, c.text.trim()), child: const Text('Guardar')),
+          ListenableBuilder(
+            listenable: c,
+            builder: (_, _) => TextButton(onPressed: c.text.trim().isEmpty ? null : () => Navigator.pop(d, c.text.trim()), child: const Text('Guardar')),
+          ),
         ],
       ),
     );

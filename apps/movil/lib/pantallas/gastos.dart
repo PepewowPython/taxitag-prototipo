@@ -28,12 +28,14 @@ class BotonFecha extends StatelessWidget {
         icon: const Icon(Icons.calendar_today),
         label: Text(fecha == null ? etiqueta : '$etiqueta: ${fecha == fechaBogota(DateTime.now()) ? 'hoy' : fechaLarga(fecha!)}'),
         onPressed: () async {
-          final hoy = DateTime.parse(fechaBogota(DateTime.now()));
+          final hoy = DateTime.parse(fechaBogota(DateTime.now())), desde = DateTime(hoy.year - 5), hasta = futura ? DateTime(hoy.year + 6) : hoy;
+          // Una fecha guardada fuera del rango cerraría la app: se abre en el borde más cercano.
+          final inicial = fecha == null ? hoy : DateTime.parse(fecha!);
           final d = await showDatePicker(
             context: context,
-            initialDate: fecha == null ? hoy : DateTime.parse(fecha!),
-            firstDate: DateTime(hoy.year - 5),
-            lastDate: futura ? DateTime(hoy.year + 6) : hoy,
+            initialDate: inicial.isBefore(desde) ? desde : inicial.isAfter(hasta) ? hasta : inicial,
+            firstDate: desde,
+            lastDate: hasta,
           );
           if (d != null) alElegir(d.toIso8601String().substring(0, 10));
         },

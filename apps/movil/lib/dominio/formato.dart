@@ -4,9 +4,9 @@ String pesos(num v) {
   return '${v < 0 ? '-' : ''}\$$n';
 }
 
-/// Solo los números de lo que se escribió: «80.000» → 80000. Nulo si no hay o no cabe en la base.
+/// Solo los números de lo que se escribió: «80.000» → 80000. Los centavos se ignoran: «80.000,50» → 80000. Nulo si no hay o no cabe en la base.
 int? numero(String s) {
-  final n = int.tryParse(s.replaceAll(RegExp(r'\D'), ''));
+  final n = int.tryParse(s.replaceFirst(RegExp(r',\d{1,2}\s*$'), '').replaceAll(RegExp(r'\D'), ''));
   return n == null || n > 2147483647 ? null : n;
 }
 
@@ -59,3 +59,10 @@ String horaCorta(DateTime t) {
 
 /// Se guarda ZZA001 y se muestra ZZA 001.
 String placaBonita(String p) => p.length == 6 && !p.contains(' ') ? '${p.substring(0, 3)} ${p.substring(3)}' : p;
+
+/// Un celular de Colombia, con o sin +57 y espacios, o un correo.
+bool usuarioValido(String u) {
+  final t = u.trim(), d = t.replaceAll(RegExp(r'[\s\-()]'), '');
+  if (t.contains('@')) return RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(t);
+  return RegExp(r'^(\+?57)?3\d{9}$').hasMatch(d);
+}

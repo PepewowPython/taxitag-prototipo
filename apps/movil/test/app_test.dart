@@ -585,6 +585,7 @@ void main() {
     await t.tap(find.text('Cargo: Rayón'));
     await t.pumpAndSettle();
     await t.enterText(find.byType(TextField), 'No fue él');
+    await t.pump(); // el botón se prende al escribir el motivo
     await t.tap(find.text('Anular'));
     await t.pumpAndSettle();
     expect(find.text('Debe \$60.000'), findsOneWidget);

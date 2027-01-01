@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../datos/api.dart';
 import '../datos/nucleo.dart';
+import '../dominio/formato.dart';
 import '../tema.dart';
 
 class Ingreso extends StatefulWidget {
@@ -33,7 +34,7 @@ class _IngresoState extends State<Ingreso> {
     setState(() { _ocupado = true; _error = null; });
     try {
       if (_conCodigo) {
-        await widget.n.usarCodigo(_usuario.text.trim(), _codigo.text, _clave.text);
+        await widget.n.usarCodigo(_usuario.text.trim(), _codigo.text.trim().toUpperCase(), _clave.text);
         return widget.alEntrar?.call();
       }
       final e = await widget.n.entrar(_usuario.text.trim(), _clave.text, empresa: empresa);
@@ -132,6 +133,7 @@ class _CrearEmpresaState extends State<CrearEmpresa> {
 
   Future<void> _crear() async {
     if ([_empresa, _nombre, _usuario].any((c) => c.text.trim().isEmpty)) return setState(() => _error = 'Llene todos los datos.');
+    if (!usuarioValido(_usuario.text)) return setState(() => _error = 'Revise su celular (10 números, empieza por 3) o su correo.');
     if (_clave.text.length < 8) return setState(() => _error = 'La clave debe tener al menos 8 caracteres.');
     setState(() { _ocupado = true; _error = null; });
     final navegador = Navigator.of(context);

@@ -79,9 +79,16 @@ class Estado {
         if (f['mantenimiento_id'] != null) f['km'] ??= fila('vehiculos', f['vehiculo_id'])?['km_actual'];
       }
       t[c.id] = f;
-      if (c.tabla == 'lecturas_km' || c.tabla == 'gastos' && f['km'] != null && f['fecha'] == fechaBogota(DateTime.now())) {
-        final v = fila('vehiculos', f['vehiculo_id']);
-        if (v != null) _tabla('vehiculos')[v['id'] as String] = {...v, 'km_actual': max(v['km_actual'] as int? ?? 0, f['km'] as int)};
+      // El tablero solo sube. Al recibir y al liquidar también se lee, y así el mantenimiento por kilómetros avanza.
+      final (vehiculo, km) = switch (c.tabla) {
+        'lecturas_km' => (f['vehiculo_id'], f['km']),
+        'gastos' when f['fecha'] == fechaBogota(DateTime.now()) => (f['vehiculo_id'], f['km']),
+        'turnos' => (f['vehiculo_id'], f['km_inicio']),
+        'cierres' => (fila('turnos', f['turno_id'])?['vehiculo_id'], f['km_fin']),
+        _ => (null, null),
+      };
+      if ((fila('vehiculos', vehiculo), km) case (final v?, final int km)) {
+        _tabla('vehiculos')[v['id'] as String] = {...v, 'km_actual': max(v['km_actual'] as int? ?? 0, km)};
       }
       return;
     }
@@ -332,12 +339,13 @@ class Estado {
     var nivel = 0;
     final partes = <String>[];
     if (m['cada_km'] case final int cada) {
-      final resta = ((ultimo?['km'] ?? m['ultimo_km']) as int) + cada - km;
+      // Sin kilometraje anotado se cuenta desde hoy, en lugar de romper la ficha.
+      final resta = ((ultimo?['km'] ?? m['ultimo_km']) as int? ?? km) + cada - km;
       nivel = resta <= 0 ? 2 : resta <= 500 ? 1 : 0;
       partes.add(resta < 0 ? 'pasado por ${pesos(-resta).substring(1)} km' : resta == 0 ? 'toca ya' : 'en ${pesos(resta).substring(1)} km');
     }
     if (m['cada_meses'] case final int cada) {
-      final d = DateTime.parse((ultimo?['fecha'] ?? m['ultima_fecha']) as String);
+      final d = DateTime.parse((ultimo?['fecha'] ?? m['ultima_fecha']) as String? ?? fechaBogota(DateTime.now()));
       final fin = DateTime(d.year, d.month + cada + 1, 0).day, vence = DateTime(d.year, d.month + cada, min(d.day, fin));
       final f = vence.toIso8601String().substring(0, 10), dias = diasHasta(f);
       nivel = max(nivel, dias <= 0 ? 2 : dias <= 15 ? 1 : 0);

@@ -113,7 +113,7 @@ class _FichaTaxiState extends State<FichaTaxi> {
                   leading: Icon(Icons.report_problem, color: c.error),
                   title: Text(f['descripcion'] as String),
                   subtitle: Text(['${e.nombre(f['creado_por'])}, ${horaCorta(DateTime.parse(f['desde'] as String))}', if (f['parado'] == true) 'No puede trabajar así'].join('\n')),
-                  trailing: TextButton(onPressed: () => ir(context, AnotarGasto(n, taxi: id, falla: f)), child: const Text('Arreglada')),
+                  trailing: _Accion(TextButton(onPressed: () => ir(context, AnotarGasto(n, taxi: id, falla: f)), child: const Text('Arreglada'))),
                 ),
               titulo('Mantenimiento', agregar: () => ir(context, EditarMantenimiento(n, id)), que: 'Agregar mantenimiento'),
               if (planes.isEmpty)
@@ -130,7 +130,7 @@ class _FichaTaxiState extends State<FichaTaxi> {
                     leading: Icon(t.nivel >= 2 ? Icons.error_outline : Icons.build, color: color(t.nivel)),
                     title: Text(m['nombre'] as String),
                     subtitle: Text(t.texto, style: TextStyle(color: color(t.nivel))),
-                    trailing: TextButton(onPressed: () => ir(context, AnotarGasto(n, taxi: id, mantenimiento: m)), child: const Text('Se hizo')),
+                    trailing: _Accion(TextButton(onPressed: () => ir(context, AnotarGasto(n, taxi: id, mantenimiento: m)), child: const Text('Se hizo'))),
                     onTap: () => ir(context, EditarMantenimiento(n, id, m: m)),
                   ),
               titulo('Papeles'),
@@ -193,7 +193,7 @@ class _FichaTaxiState extends State<FichaTaxi> {
                 leading: Icon(aspecto(Revision.sinAnotar, c).icono, color: aspecto(Revision.sinAnotar, c).color),
                 title: Text(p.nombre),
                 subtitle: const Text('Sin anotar'),
-                trailing: e.esConductor ? null : TextButton(onPressed: () => ir(context, EditarMantenimiento(n, id, sugerido: sugerencia(p))), child: const Text('Anotar')),
+                trailing: e.esConductor ? null : _Accion(TextButton(onPressed: () => ir(context, EditarMantenimiento(n, id, sugerido: sugerencia(p, z))), child: const Text('Anotar'))),
               ),
             ],
           final lista => [
@@ -206,10 +206,10 @@ class _FichaTaxiState extends State<FichaTaxi> {
                       p.nombre,
                       if (x.falla) _si(x.fila['parado']) ? 'Falla, no puede trabajar así' : 'Falla reportada' else e.cuandoToca(x.fila).texto,
                     ].join(' · ')),
-                    trailing: TextButton(
+                    trailing: _Accion(TextButton(
                       onPressed: () => ir(context, x.falla ? AnotarGasto(n, taxi: id, falla: x.fila) : AnotarGasto(n, taxi: id, mantenimiento: x.fila)),
                       child: Text(x.falla ? 'Arreglada' : 'Se hizo'),
-                    ),
+                    )),
                     onTap: x.falla ? null : () => ir(context, EditarMantenimiento(n, id, m: x.fila)),
                   ),
             ],
@@ -221,14 +221,24 @@ class _FichaTaxiState extends State<FichaTaxi> {
 }
 
 /// Lo que se propone anotar en una parte que no tiene nada: lo de la lista usual, si hay.
-({String nombre, int? km, int? meses})? sugerencia(Parte p) => switch (p) {
+/// Tiene que caer en la misma franja donde se tocó, o seguiría diciendo «Sin anotar».
+({String nombre, int? km, int? meses})? sugerencia(Parte p, [Zona z = Zona.adelante]) => switch (p) {
       Parte.motor => listaUsual[0],
       Parte.frenos => listaUsual[1],
       Parte.llantas => listaUsual[2],
+      Parte.electrico when z == Zona.atras => (nombre: 'Revisión de luces traseras', km: null, meses: 6),
       Parte.electrico => listaUsual[6],
       Parte.suspension => (nombre: 'Revisión de suspensión', km: 20000, meses: null),
       Parte.cabina => null,
     };
+
+/// El botón al lado de un renglón. Con la letra muy grande no crece más, para que el nombre de la pieza no quede de a una palabra por línea.
+class _Accion extends StatelessWidget {
+  const _Accion(this.boton);
+  final Widget boton;
+  @override
+  Widget build(BuildContext context) => MediaQuery.withClampedTextScaling(maxScaleFactor: 1.1, child: boton);
+}
 
 class _Vacio extends StatelessWidget {
   const _Vacio(this.t);
@@ -308,7 +318,20 @@ class _EditarMantenimientoState extends State<EditarMantenimiento> {
           FilledButton(onPressed: _guardar, child: const Text('Guardar')),
           if (widget.m != null)
             TextButton(
-              onPressed: () {
+              onPressed: () async {
+                // No hay cómo volver a prenderlo desde la app: se pregunta antes.
+                final si = await showDialog<bool>(
+                  context: context,
+                  builder: (d) => AlertDialog(
+                    title: Text('¿Dejar de avisar «${widget.m!['nombre']}»?'),
+                    content: const Text('Sale de la ficha y del dibujo del taxi. Los gastos que ya tiene se conservan.'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(d, false), child: const Text('Cancelar')),
+                      TextButton(onPressed: () => Navigator.pop(d, true), child: const Text('Dejar de avisar')),
+                    ],
+                  ),
+                );
+                if (si != true || !context.mounted) return;
                 widget.n.registrar([(tabla: 'mantenimientos', operacion: 'update', id: widget.m!['id'] as String, datos: {'activo': false})]);
                 avisar(context, 'Ya no se avisa. Sus gastos se conservan');
                 Navigator.of(context).pop();

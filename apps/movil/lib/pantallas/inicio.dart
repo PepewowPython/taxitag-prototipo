@@ -121,6 +121,7 @@ class Rechazados extends StatelessWidget {
         ('cierres', _) => 'Corrección de un cierre',
         ('movimientos', 'insert') => 'Dinero por ${pesos(c.datos['valor_cop'] as int)}',
         ('movimientos', 'decidir') => 'Confirmación de dinero',
+        ('movimientos', _) => 'Anulación de dinero',
         ('vehiculos', 'insert') => 'Taxi nuevo ${placaBonita(c.datos['placa'] as String)}',
         ('vehiculos', _) => 'Cambio en un taxi',
         ('lecturas_km', _) => 'Kilometraje del taxi',
@@ -133,11 +134,13 @@ class Rechazados extends StatelessWidget {
         ('metas', _) => 'Meta de ${pesos(c.datos['meta_cop'] as int)}',
         ('cuaderno', 'insert') => 'Cuaderno: ${pesos(c.datos['valor_cop'] as int)}',
         ('cuaderno', _) => 'Borrado en el cuaderno',
-        ('mantenimientos', _) => 'Mantenimiento ${c.datos['nombre'] ?? ''}',
+        ('mantenimientos', _) => c.datos['nombre'] == null ? 'Cambio en un mantenimiento' : 'Mantenimiento ${c.datos['nombre']}',
+        ('dias_especiales', _) => 'Día especial',
         ('papeles', _) => 'Papel de un taxi',
         ('novedades', 'insert') => 'Falla: ${c.datos['descripcion']}',
         ('novedades', _) => 'Falla arreglada',
-        _ => '${c.tabla}, ${c.operacion}',
+        // Nunca el nombre de la tabla: no le dice nada a quien lo lee.
+        _ => 'Otro cambio',
       };
 
   @override

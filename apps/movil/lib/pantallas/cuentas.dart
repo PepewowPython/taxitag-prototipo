@@ -79,6 +79,7 @@ class Extracto extends StatelessWidget {
           CampoNumero(c, 'Valor', dinero: true, foco: true),
           DropdownButtonFormField<String>(
             initialValue: medio,
+            isExpanded: true,
             decoration: const InputDecoration(labelText: 'Cómo pagó'),
             items: [for (final m in medios.entries) DropdownMenuItem(value: m.key, child: Text(m.value))],
             onChanged: (v) => medio = v!,
@@ -86,7 +87,10 @@ class Extracto extends StatelessWidget {
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
-          TextButton(onPressed: () => (numero(c.text) ?? 0) > 0 ? Navigator.pop(d, numero(c.text)) : null, child: const Text('Guardar')),
+          ListenableBuilder(
+            listenable: c,
+            builder: (_, _) => TextButton(onPressed: (numero(c.text) ?? 0) > 0 ? () => Navigator.pop(d, numero(c.text)) : null, child: const Text('Guardar')),
+          ),
         ],
       ),
     );
@@ -153,7 +157,11 @@ Future<String?> pedirMotivo(BuildContext context, String titulo, {String? detall
       ]),
       actions: [
         TextButton(onPressed: () => Navigator.pop(d), child: const Text('Cancelar')),
-        TextButton(onPressed: () => c.text.trim().isEmpty ? null : Navigator.pop(d, c.text.trim()), child: Text(boton)),
+        // Sin motivo no se puede: el botón se ve apagado en lugar de no hacer nada.
+        ListenableBuilder(
+          listenable: c,
+          builder: (_, _) => TextButton(onPressed: c.text.trim().isEmpty ? null : () => Navigator.pop(d, c.text.trim()), child: Text(boton)),
+        ),
       ],
     ),
   );

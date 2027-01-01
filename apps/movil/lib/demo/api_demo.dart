@@ -82,7 +82,7 @@ class ApiDemo extends Api {
     if (ruta.startsWith('sync/pull')) return _entregar(yo, int.parse(ruta.split('cursor=').last));
     if (ruta == 'usuarios') {
       final c = cuerpo!;
-      _poner('usuarios', {'id': c['id'], 'nombre': c['nombre'], 'rol': c['rol'], 'conduce': c['rol'] == 'conductor', 'activo': true, 'comparte_metas': false});
+      _poner('usuarios', {'id': c['id'], 'nombre': c['nombre'], 'rol': c['rol'], 'conduce': c['rol'] == 'conductor', 'activo': true, 'comparte_metas': false, 'pendiente': true});
       await _guardar();
       return {'codigo': _codigo(), 'usuario': c['usuario']};
     }
