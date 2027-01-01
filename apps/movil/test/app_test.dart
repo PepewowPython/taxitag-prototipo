@@ -322,6 +322,7 @@ void main() {
     expect(find.textContaining('Falla: Suena el freno\ny 2 más'), findsOneWidget);
     await tocar(t, find.textContaining('Suena el freno'));
     expect(find.text(r'Este mes deja $90.000'), findsOneWidget);
+    await ver(t, find.text('Arreglada')); // queda debajo del dibujo del taxi
     await tocar(t, find.text('Arreglada'));
     await ver(t, find.text('Guardar'));
     await tocar(t, find.text('Guardar'));
